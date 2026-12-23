@@ -1,0 +1,18 @@
+# dependencies & builds
+node_modules
+dist
+coverage
+
+# secrets: never commit these
+.env
+.env.*
+!.env.example
+atlas-credentials.env
+*firebase*.json
+
+# local data
+.mongo-data
+*.xlsx
+logs
+*.log
+.DS_Store
