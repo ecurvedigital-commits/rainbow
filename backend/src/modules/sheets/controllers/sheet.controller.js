@@ -210,3 +210,9 @@ export async function handleDeclineApproval(req, res) {
     message: 'Entry declined and reverted successfully.',
   });
 }
+
+export async function handleBulkVoidSheets(req, res) {
+  const { body } = req.validated;
+  const result = await sheetService.bulkVoidSheets({ sheetIds: body.sheet_ids, reason: body.reason, actor: req.user });
+  return res.status(200).json({ success: true, data: result });
+}

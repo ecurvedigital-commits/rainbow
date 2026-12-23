@@ -64,6 +64,12 @@ export const sheetApi = {
       body: JSON.stringify(data),
     }),
 
+  bulkVoid: (sheetIds, reason) =>
+    apiFetch('/sheets/bulk-void', {
+      method: 'POST',
+      body: JSON.stringify({ sheet_ids: sheetIds, reason }),
+    }),
+
   importExcel: (data) =>
     apiFetch('/sheets/import-excel', {
       method: 'POST',

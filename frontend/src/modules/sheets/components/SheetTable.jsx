@@ -29,7 +29,11 @@ export default function SheetTable({
   onReturnStock,
   onVoidSheet,
   isAdmin = false,
+  selectedIds = null,
+  onToggleSelect,
+  onTogglePage,
 }) {
+  const selectable = isAdmin && selectedIds instanceof Set && typeof onToggleSelect === 'function';
   if (loading) {
     return (
       <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center">
@@ -98,6 +102,8 @@ export default function SheetTable({
     );
   };
 
+  const pageSelectable = selectable ? sheets.filter((x) => x.status !== 'VOIDED') : [];
+
   const handleHeaderClick = (field) => {
     if (!onSort) return;
     onSort(field);
@@ -109,6 +115,24 @@ export default function SheetTable({
         <table className="w-full text-xs text-left border-collapse">
           <thead className="sticky top-0 z-20 bg-slate-50 shadow-[0_1px_0_0_#e5e7eb] text-gray-500 uppercase tracking-wider text-[11px] font-bold select-none">
             <tr>
+              {selectable && (
+                <th className="pl-4 pr-1 py-3 w-8">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all lots on this page"
+                    title="Select all lots on this page"
+                    className="w-4 h-4 accent-rose-600 cursor-pointer align-middle"
+                    checked={pageSelectable.length > 0 && pageSelectable.every((x) => selectedIds.has(x.id))}
+                    ref={(el) => {
+                      if (el) {
+                        const n = pageSelectable.filter((x) => selectedIds.has(x.id)).length;
+                        el.indeterminate = n > 0 && n < pageSelectable.length;
+                      }
+                    }}
+                    onChange={(e) => onTogglePage && onTogglePage(pageSelectable, e.target.checked)}
+                  />
+                </th>
+              )}
               <th
                 onClick={() => handleHeaderClick('sr_no')}
                 className="px-4 py-3 cursor-pointer group hover:bg-slate-100 transition-colors whitespace-nowrap"
@@ -129,6 +153,20 @@ export default function SheetTable({
               >
                 <span>Job Name</span>
                 {renderSortIcon('job_name')}
+              </th>
+              <th
+                onClick={() => handleHeaderClick('deckle')}
+                className="px-3 py-3 cursor-pointer group hover:bg-slate-100 transition-colors whitespace-nowrap"
+              >
+                <span>Deckle (cm)</span>
+                {renderSortIcon('deckle')}
+              </th>
+              <th
+                onClick={() => handleHeaderClick('cutting')}
+                className="px-3 py-3 cursor-pointer group hover:bg-slate-100 transition-colors whitespace-nowrap"
+              >
+                <span>Cutting (cm)</span>
+                {renderSortIcon('cutting')}
               </th>
               <th
                 onClick={() => handleHeaderClick('quality')}
@@ -166,20 +204,6 @@ export default function SheetTable({
                 {renderSortIcon('current_weight')}
               </th>
               <th
-                onClick={() => handleHeaderClick('deckle')}
-                className="px-3 py-3 cursor-pointer group hover:bg-slate-100 transition-colors whitespace-nowrap"
-              >
-                <span>Deckle (cm)</span>
-                {renderSortIcon('deckle')}
-              </th>
-              <th
-                onClick={() => handleHeaderClick('cutting')}
-                className="px-3 py-3 cursor-pointer group hover:bg-slate-100 transition-colors whitespace-nowrap"
-              >
-                <span>Cutting (cm)</span>
-                {renderSortIcon('cutting')}
-              </th>
-              <th
                 onClick={() => handleHeaderClick('status')}
                 className="px-3 py-3 text-center cursor-pointer group hover:bg-slate-100 transition-colors whitespace-nowrap"
               >
@@ -193,14 +217,28 @@ export default function SheetTable({
             {sheets.map((sheet) => {
               const isDepleted = sheet.status === 'DEPLETED';
               const isVoided = sheet.status === 'VOIDED';
+              const isSelected = selectable && selectedIds.has(sheet.id);
 
               return (
                 <tr
                   key={sheet.id || sheet.sr_no}
                   className={`hover:bg-slate-50/80 transition-colors ${
                     isVoided ? 'opacity-50 bg-gray-50/50' : ''
-                  }`}
+                  } ${isSelected ? 'bg-rose-50/70' : ''}`}
                 >
+                  {selectable && (
+                    <td className="pl-4 pr-1 py-3 w-8">
+                      {!isVoided && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select lot #${sheet.sr_no}`}
+                          className="w-4 h-4 accent-rose-600 cursor-pointer align-middle"
+                          checked={isSelected}
+                          onChange={() => onToggleSelect(sheet)}
+                        />
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-3 font-mono font-bold text-gray-600">
                     <Link
                       to={`/sheets/details/${sheet.id}`}
@@ -220,6 +258,8 @@ export default function SheetTable({
                   <td className="px-4 py-3 text-gray-600 max-w-[180px] truncate" title={sheet.job_name}>
                     {sheet.job_name || <span className="text-gray-300 italic">None</span>}
                   </td>
+                  <td className="px-3 py-3 font-mono">{sheet.deckle}</td>
+                  <td className="px-3 py-3 font-mono">{sheet.cutting}</td>
                   <td className="px-3 py-3 font-semibold text-gray-700">
                     <span className="px-2 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[11px]">
                       {sheet.quality}
@@ -235,8 +275,6 @@ export default function SheetTable({
                   <td className="px-4 py-3 text-right font-mono font-black text-emerald-800">
                     {sheet.current_weight.toLocaleString()} kg
                   </td>
-                  <td className="px-3 py-3 font-mono">{sheet.deckle}</td>
-                  <td className="px-3 py-3 font-mono">{sheet.cutting}</td>
                   <td className="px-3 py-3 text-center whitespace-nowrap">
                     <span
                       className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadge(
@@ -303,7 +341,7 @@ export default function SheetTable({
                       {isAdmin && !isVoided && (
                         <button
                           onClick={() => onVoidSheet && onVoidSheet(sheet)}
-                          title="Void Sheet Lot"
+                          title="Delete (void) this lot"
                           className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                         >
                           <Trash2 size={14} />

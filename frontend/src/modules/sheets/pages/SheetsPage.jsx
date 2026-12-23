@@ -27,6 +27,7 @@ import {
   Scale,
   AlertCircle,
   CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { sheetApi } from '../api/sheetApi';
 import SheetTable from '../components/SheetTable';
@@ -36,6 +37,7 @@ import SheetJourneyModal from '../components/SheetJourneyModal';
 import SheetAdjustmentModal from '../components/SheetAdjustmentModal';
 import SheetReturnModal from '../components/SheetReturnModal';
 import SheetImportModal from '../components/SheetImportModal';
+import BulkDeleteSheetsModal from '../components/BulkDeleteSheetsModal';
 import Pagination from '../../../components/Common/Pagination';
 import CustomDatePicker from '../../../components/Common/CustomDatePicker';
 import { useAuth } from '../../../auth/AuthContext';
@@ -150,6 +152,12 @@ export default function SheetsPage() {
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
+  // Bulk delete selection (Admin): id -> sheet, kept across pages and filters
+  const [selected, setSelected] = useState(() => new Map());
+  const [oldDays, setOldDays] = useState(90);
+  const [selecting, setSelecting] = useState('');
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
   // Click outside listener for Export Dropdown
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -166,6 +174,65 @@ export default function SheetsPage() {
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // ── Bulk selection helpers ─────────────────────────────────────
+  const selectedIds = new Set(selected.keys());
+  const toggleSelect = (sheet) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(sheet.id)) next.delete(sheet.id);
+      else next.set(sheet.id, sheet);
+      return next;
+    });
+  const togglePage = (list, checked) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      list.forEach((x) => (checked ? next.set(x.id, x) : next.delete(x.id)));
+      return next;
+    });
+  const addToSelection = (list) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      list.filter((x) => x.status !== 'VOIDED').forEach((x) => next.set(x.id, x));
+      return next;
+    });
+
+  // Loads every active lot matching params, across all pages.
+  const fetchAllActive = async (params) => {
+    const out = [];
+    for (let page = 1; page <= 500; page += 1) {
+      const res = await sheetApi.list({ ...params, page, limit: 500 });
+      const items = Array.isArray(res?.data) ? res.data : [];
+      out.push(...items);
+      const totalPages = Number(res?.meta?.totalPages) || 0;
+      if (!items.length || (totalPages && page >= totalPages) || (!totalPages && items.length < 500)) break;
+    }
+    return out;
+  };
+
+  const quickSelect = async (kind) => {
+    setSelecting(kind);
+    try {
+      let list = [];
+      if (kind === 'nill') {
+        list = await fetchAllActive({ status: 'DEPLETED' });
+      } else if (kind === 'old') {
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - Number(oldDays));
+        list = await fetchAllActive({ endDate: cutoff.toISOString().slice(0, 10) });
+      } else if (kind === 'filtered') {
+        const { page: _page, limit: _limit, ...params } = buildApiParams();
+        list = await fetchAllActive(params);
+      }
+      addToSelection(list);
+      const label = kind === 'nill' ? 'nill (balance 0)' : kind === 'old' ? `older than ${oldDays} days` : 'matching the current filters';
+      showToast(list.length ? `Selected ${list.length} lot${list.length === 1 ? '' : 's'} ${label}.` : `No lots ${label}.`);
+    } catch (err) {
+      alert(err?.message || 'Could not load lots to select');
+    } finally {
+      setSelecting('');
+    }
   };
 
   // Load filter options on mount
@@ -732,12 +799,14 @@ export default function SheetsPage() {
   };
 
   const handleVoidSheet = async (sheet) => {
-    if (!window.confirm(`Are you sure you want to void sheet lot #${sheet.sr_no} (${sheet.party_name})?`)) {
+    const left = sheet.current_quantity > 0 ? `\n\nThis lot still has ${sheet.current_quantity.toLocaleString()} sheets in stock.` : '';
+    if (!window.confirm(`Delete sheet lot #${sheet.sr_no} (${sheet.party_name})?${left}\n\nIt will be hidden from the inventory but kept in the history.`)) {
       return;
     }
     try {
       await sheetApi.voidSheet(sheet.id, { reason: 'Voided by Admin from inventory table' });
-      showToast(`Sheet lot #${sheet.sr_no} voided successfully.`);
+      showToast(`Sheet lot #${sheet.sr_no} deleted.`);
+      setSelected((prev) => { const next = new Map(prev); next.delete(sheet.id); return next; });
       fetchSheets();
     } catch (err) {
       alert(err?.message || 'Failed to void sheet lot');
@@ -1195,6 +1264,48 @@ export default function SheetsPage() {
         </div>
       )}
 
+      {/* ── Admin: select & delete lots ─────────────────────────────── */}
+      {isAdmin && (
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-xs px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-gray-700 mr-1 flex items-center gap-1.5">
+            <Trash2 size={14} className="text-rose-600" /> Delete lots:
+          </span>
+          <button onClick={() => quickSelect('nill')} disabled={!!selecting}
+            className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold text-gray-700 hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50 inline-flex items-center gap-1.5"
+            title="Select every lot whose balance is 0 (DEPLETED), on all pages">
+            {selecting === 'nill' && <Loader2 size={12} className="animate-spin" />} Select all Nill
+          </button>
+          <span className="inline-flex items-center rounded-lg border border-gray-300 overflow-hidden">
+            <button onClick={() => quickSelect('old')} disabled={!!selecting}
+              className="px-3 py-1.5 bg-white font-bold text-gray-700 hover:bg-rose-50 disabled:opacity-50 inline-flex items-center gap-1.5"
+              title="Select every lot inwarded before the chosen age, on all pages">
+              {selecting === 'old' && <Loader2 size={12} className="animate-spin" />} Select all Old
+            </button>
+            <select value={oldDays} onChange={(e) => setOldDays(Number(e.target.value))}
+              className="border-l border-gray-300 bg-gray-50 px-2 py-1.5 font-semibold text-gray-700 outline-none cursor-pointer" aria-label="How old">
+              {[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>older than {d} days</option>)}
+            </select>
+          </span>
+          <button onClick={() => quickSelect('filtered')} disabled={!!selecting}
+            className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold text-gray-700 hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50 inline-flex items-center gap-1.5"
+            title="Select every lot that matches the search and filters above, on all pages">
+            {selecting === 'filtered' && <Loader2 size={12} className="animate-spin" />} Select all ({pagination.total ?? 0}) matching filters
+          </button>
+          <span className="text-gray-400 hidden md:inline">or tick rows below</span>
+          <div className="ml-auto flex items-center gap-2">
+            {selected.size > 0 && (
+              <button onClick={() => setSelected(new Map())} className="px-3 py-1.5 rounded-lg font-bold text-gray-500 hover:text-gray-800 hover:bg-gray-100">
+                Clear ({selected.size})
+              </button>
+            )}
+            <button onClick={() => setBulkDeleteOpen(true)} disabled={!selected.size}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+              <Trash2 size={13} /> Delete selected ({selected.size})
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Sheet Inventory Table with Multi-Sort ───────────────────── */}
       <SheetTable
         sheets={applySort(sheets)}
@@ -1207,6 +1318,9 @@ export default function SheetsPage() {
         onReturnStock={handleReturnStock}
         onVoidSheet={handleVoidSheet}
         isAdmin={isAdmin}
+        selectedIds={selectedIds}
+        onToggleSelect={toggleSelect}
+        onTogglePage={togglePage}
       />
 
       {/* Pagination */}
@@ -1220,6 +1334,18 @@ export default function SheetsPage() {
       />
 
       {/* Modals */}
+      {bulkDeleteOpen && (
+        <BulkDeleteSheetsModal
+          sheets={[...selected.values()]}
+          onClose={() => setBulkDeleteOpen(false)}
+          onDone={(r) => {
+            setBulkDeleteOpen(false);
+            setSelected(new Map());
+            showToast(`${r.voided} lot${r.voided === 1 ? '' : 's'} deleted.`);
+            fetchSheets();
+          }}
+        />
+      )}
       {usageModalOpen && activeSheet && (
         <SheetUsageModal
           isOpen={usageModalOpen}

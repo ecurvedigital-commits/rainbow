@@ -61,6 +61,13 @@ router.post(
   sheetController.handleCreateSheet
 );
 
+router.post(
+  '/bulk-void',
+  authorizeRoles(ROLES.ADMIN),
+  validate(sheetValidator.bulkVoidSheetsSchema),
+  sheetController.handleBulkVoidSheets
+);
+
 // 5. Individual Lot Operations
 router.get('/:id', sheetController.handleGetSheet);
 router.get('/:id/journey', sheetController.handleGetSheetJourney);

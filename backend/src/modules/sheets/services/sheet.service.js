@@ -852,6 +852,27 @@ export async function voidSheet({ id, input = {}, actor }) {
 }
 
 /**
+ * Voids (soft-deletes) many sheet lots. Each lot goes through voidSheet, so each
+ * one gets its own VOIDED event and audit log entry. Records stay in the database.
+ * @param {{ sheetIds: string[], reason?: string, actor: object }} args
+ */
+export async function bulkVoidSheets({ sheetIds, reason, actor }) {
+  const ids = [...new Set(sheetIds.map(String))];
+  const results = [];
+  let voidedCount = 0;
+  for (const id of ids) {
+    try {
+      const res = await voidSheet({ id, input: { reason: reason || 'Bulk deleted by Admin' }, actor });
+      results.push({ id, sr_no: res.sheet?.sr_no, success: true });
+      voidedCount += 1;
+    } catch (err) {
+      results.push({ id, success: false, message: err.message });
+    }
+  }
+  return { voided_count: voidedCount, failed_count: ids.length - voidedCount, total: ids.length, results };
+}
+
+/**
  * Summary KPI statistics for the Sheet dashboard.
  * @param {{ actor: object }} args
  * @returns {Promise<object>}

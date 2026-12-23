@@ -100,6 +100,13 @@ export const voidSheetSchema = z.object({
   }),
 });
 
+export const bulkVoidSheetsSchema = z.object({
+  body: z.object({
+    sheet_ids: z.array(z.string().min(1)).min(1, 'Select at least one sheet lot').max(2000, 'At most 2000 lots at a time'),
+    reason: z.string().trim().max(500).optional(),
+  }),
+});
+
 export const importExcelSchema = z.object({
   body: z.object({
     records: z.array(
