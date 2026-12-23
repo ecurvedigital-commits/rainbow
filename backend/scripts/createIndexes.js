@@ -16,6 +16,7 @@ import { AuditLog } from '../src/modules/audit/models/auditLog.model.js';
 import { Sheet } from '../src/modules/sheets/models/sheet.model.js';
 import { SheetEvent } from '../src/modules/sheets/models/sheetEvent.model.js';
 import { FinishedBox } from '../src/modules/finished-boxes/models/finishedBox.model.js';
+import { PurchaseOrder } from '../src/modules/purchase-orders/models/purchaseOrder.model.js';
 import { logger } from '../src/core/config/logger.js';
 
 const models = [
@@ -36,12 +37,13 @@ const models = [
   Sheet,
   SheetEvent,
   FinishedBox,
+  PurchaseOrder,
 ];
 
 async function run() {
   try {
     await connectDb();
-    logger.info('Syncing indexes for all 9 collections...');
+    logger.info(`Syncing indexes for all ${models.length} collections...`);
 
     for (const model of models) {
       await model.syncIndexes();
